@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#050811">
+<title>THPP — Tanvir Ul Haque Pias Player</title>
+<style>
+:root{--bg:#050811;--panel:#0a1120;--panel2:#0d1729;--line:#1c3152;--blue:#39a7ff;--cyan:#6be8ff;--text:#eef7ff;--muted:#8b9bb6;--red:#ff5573}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 50% -10%,#12345d 0,#050811 45%);color:var(--text);font-family:Inter,Segoe UI,system-ui,sans-serif}.app{max-width:1100px;margin:auto;padding:16px}.brand{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}.logo{font-size:22px;font-weight:900;letter-spacing:2px}.logo b{color:var(--blue)}.tabs{display:flex;gap:8px}.tabs button.active{background:#123c66;border-color:var(--blue)}button{border:1px solid var(--line);background:#0c172a;color:var(--text);border-radius:10px;padding:9px 12px;cursor:pointer}button:disabled{opacity:.45}.primary{background:#1164a7;border-color:#3daaff}.page{display:none}.page.active{display:block}.card,.track{background:linear-gradient(180deg,#0c1424,#080e1b);border:1px solid var(--line);border-radius:16px;padding:14px;margin-top:12px}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.mini{font-size:11px;color:var(--muted)}#visual{display:block;width:100%;height:170px;background:#02050b;border:1px solid #14233b;border-radius:13px;margin-top:12px}.chord{height:54px;margin-top:-68px;position:relative;text-align:center;font-size:38px;font-weight:950;letter-spacing:1px;text-shadow:0 0 24px #39a7ff99}.chord small{display:block;font-size:10px;color:var(--muted);font-weight:500;letter-spacing:0}.transport{margin-top:25px}.progress{width:100%;margin-top:12px}.list{max-height:230px;overflow:auto;margin-top:10px}.list button{display:block;width:100%;text-align:left;margin:4px 0}.track{border-left:5px solid var(--blue)}.trackhead{display:flex;align-items:center;gap:8px}.trackname{flex:1;min-width:100px;background:#07101e;border:1px solid var(--line);color:var(--text);border-radius:8px;padding:7px}.dot{width:12px;height:12px;border-radius:50%}.slider{width:100%}.fxgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin-top:10px}.eqgrid{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-top:9px}.fxgrid label,.eqgrid label{font-size:10px;color:var(--muted)}input[type=range]{width:100%}.rec{outline:2px solid var(--red)}.empty{text-align:center;color:var(--muted);padding:20px}@media(max-width:700px){.fxgrid{grid-template-columns:1fr}.eqgrid{grid-template-columns:repeat(4,1fr)}.chord{font-size:30px}}
+</style>
+</head>
+<body>
+<div class="app">
+<header class="brand"><div class="logo">THPP <b>PLAYER</b></div><span class="mini">Tanvir Ul Haque Pias</span></header>
+<nav class="tabs"><button class="active" data-page="player">PLAYER</button><button data-page="studio">RECORDING STUDIO</button></nav>
+
+<section id="player" class="page active">
+<div class="card">
+<div class="row">
+<button id="addAudio" class="primary">＋ Add Audio</button><input id="audioFiles" type="file" accept="audio/*" multiple hidden>
+<label><input id="chordToggle" type="checkbox" checked> Chord Finder</label>
+<span id="analysisStatus" class="mini">Ready</span>
+</div>
+<canvas id="visual"></canvas>
+<div id="chord" class="chord">—<small>CHORD</small></div>
+<div class="row transport">
+<button id="prev">⏮</button><button id="play" class="primary">▶</button><button id="next">⏭</button>
+<button id="loop">↻ Loop: Off</button><button id="random">🔀 Random: Off</button>
+<strong id="songTitle" class="mini">No audio loaded</strong>
+</div>
+<input id="seek" class="progress" type="range" min="0" max="1" step=".001" value="0">
+<div class="row mini"><span id="time">0:00 / 0:00</span></div>
+<div id="playlist" class="list"></div>
+</div>
+</section>
+
+<section id="studio" class="page">
+<div class="card">
+<div class="row"><button id="record" class="primary">● Start Recording</button><button id="stop" disabled>■ Stop</button><button id="importTake">＋ Import Audio as Take</button><input id="takeFiles" type="file" accept="audio/*" multiple hidden></div>
+<p class="mini">Each new take contains microphone input only. Playback/backing is never routed into the recorder. Unmuted takes can be used as backing.</p>
+</div>
+<div id="tracks"></div>
+</section>
+</div>
+
+<script>
+"use strict";
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const NOTE=["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"];
+const COLORS=["#39a7ff","#a77cff","#41e6a1","#ff9f43","#ff5573","#62e7ff","#e6db58","#ff7ac8"];
+const CHORDS=[
+ ["maj",[0,4,7],1],["m",[0,3,7],1],["7",[0,4,7,10],1],["maj7",[0,4,7,11],1.08],["m7",[0,3,7,10],1.08],
+ ["dim",[0,3,6],1],["dim7",[0,3,6,9],1.12],["aug",[0,4,8],1],["sus2",[0,2,7],.96],["sus4",[0,5,7],.96],
+ ["6",[0,4,7,9],1],["m6",[0,3,7,9],1],["add9",[0,2,4,7],1.02],["9",[0,2,4,7,10],1.05],["m9",[0,2,3,7,10],1.05],
+ ["maj9",[0,2,4,7,11],1.08],["mMaj7",[0,3,7,11],1.08]
+];
+let ctx=null,master=null,analyser=null,audio=null,src=null,playlist=[],current=-1,loop=false,random=false,raf=0;
+let chordTimer=0,lastChord="",candidate="",candidateCount=0,lastSwitch=0;
+let tracks=[],rec=null,recStream=null,recChunks=[];
+
+function esc(s){return s.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+function fmt(v){return isFinite(v)?Math.floor(v/60)+":"+String(Math.floor(v%60)).padStart(2,"0"):"0:00"}
+function initAudio(){
+ if(ctx)return;
+ ctx=new AudioContext();
+ master=ctx.createGain(); master.gain.value=.9;
+ analyser=ctx.createAnalyser(); analyser.fftSize=4096; analyser.smoothingTimeConstant=.12;
+ master.connect(analyser);analyser.connect(ctx.destination);
+ audio=new Audio();audio.preload="metadata";audio.playsInline=true;
+ src=ctx.createMediaElementSource(audio);src.connect(master);
+ audio.addEventListener("timeupdate",()=>{if(audio.duration){$("#seek").value=audio.currentTime/audio.duration;$("#time").textContent=fmt(audio.currentTime)+" / "+fmt(audio.duration)}});
+ audio.addEventListener("ended",()=>{if(loop){audio.currentTime=0;audio.play()}else nextSong()});
+ requestAnimationFrame(visualLoop);
+}
+function visualLoop(){
+ if(!analyser){raf=requestAnimationFrame(visualLoop);return}
+ const c=$("#visual"),r=c.getBoundingClientRect(),d=devicePixelRatio||1,w=Math.max(1,r.width),h=Math.max(1,r.height);
+ if(c.width!==Math.floor(w*d)||c.height!==Math.floor(h*d)){c.width=w*d;c.height=h*d}
+ const x=c.getContext("2d");x.setTransform(d,0,0,d,0,0);x.clearRect(0,0,w,h);x.fillStyle="#02050b";x.fillRect(0,0,w,h);
+ const bins=new Uint8Array(analyser.frequencyBinCount);analyser.getByteFrequencyData(bins);
+ const n=72,bw=w/n;
+ for(let i=0;i<n;i++){const v=bins[Math.min(bins.length-1,Math.floor(i*bins.length/n))]/255;const bh=Math.max(2,v*(h-12));x.fillStyle=i%3===0?"#62e7ff":"#39a7ff";x.fillRect(i*bw+1,h-bh,bw-3,bh)}
+ requestAnimationFrame(visualLoop);
+ chordTick();
+}
+function loadSong(i,auto=true){
+ initAudio();if(!playlist.length)return;
+ current=(i+playlist.length)%playlist.length;
+ audio.src=playlist[current].url;audio.load();$("#songTitle").textContent=playlist[current].name;resetChord();
+ if(auto){ctx.resume();audio.play().catch(()=>{})}
+}
+function resetChord(){lastChord="";candidate="";candidateCount=0;$("#chord").innerHTML="—<small>CHORD</small>"}
+function nextSong(){if(!playlist.length)return;loadSong(random?Math.floor(Math.random()*playlist.length):current+1,true)}
+function prevSong(){if(!playlist.length)return;loadSong(current-1,true)}
+function addFiles(files){playlist=[...files].map(f=>({name:f.name,url:URL.createObjectURL(f)}));renderPlaylist();if(current<0&&playlist.length)loadSong(0,false)}
+function renderPlaylist(){$("#playlist").innerHTML=playlist.length?playlist.map((p,i)=>`<button data-i="${i}">${i===current?"▶ ":""}${esc(p.name)}</button>`).join(""):`<div class="empty">Add your downloaded audio files.</div>`}
+
+function getChroma(){
+ if(!analyser)return null;
+ const data=new Float32Array(analyser.frequencyBinCount);analyser.getFloatFrequencyData(data);
+ const out=new Float64Array(12);
+ const sr=ctx.sampleRate, N=analyser.fftSize;
+ for(let k=1;k<data.length;k++){
+   const db=data[k];if(!isFinite(db))continue;
+   const mag=Math.pow(10,db/20);const f=k*sr/N;
+   if(f<70||f>4200||mag<0.0005)continue;
+   const midi=69+12*Math.log2(f/440);const pc=((Math.round(midi)%12)+12)%12;
+   const weight=1/(1+Math.abs(midi-Math.round(midi))*4);
+   out[pc]+=mag*weight;
+ }
+ const mx=Math.max(...out);if(!mx)return null;
+ for(let i=0;i<12;i++)out[i]/=mx;
+ return out;
+}
+function scoreChord(c,root){
+ let sum=0,inside=0,outside=0;
+ for(let p=0;p<12;p++){const rel=(p-root+12)%12, hit=c[1].includes(rel), v=window.chroma[p];if(hit){sum+=v*(1.15);inside+=v}else outside+=v}
+ const density=c[1].length/12;
+ return (sum/(c[1].length*1.15))-outside*.075+density*.03;
+}
+let window={chroma:null};
+function bestChord(ch){
+ let best=null;
+ for(let r=0;r<12;r++)for(const c of CHORDS){
+   const s=scoreChord(c,r)*c[2];
+   if(!best||s>best.s)best={s,name:NOTE[r]+(c[0]==="maj"?"":c[0])};
+ }
+ return best;
+}
+function chordTick(){
+ if(!$("#chordToggle").checked||!audio||audio.paused){return}
+ const ch=getChroma();if(!ch)return;window.chroma=ch;
+ const best=bestChord(ch);if(!best)return;
+ // Require a meaningful lead over the runner-up by recomputing second best.
+ let scores=[];
+ for(let r=0;r<12;r++)for(const c of CHORDS)scores.push({s:scoreChord(c,r)*c[2],name:NOTE[r]+(c[0]==="maj"?"":c[0])});
+ scores.sort((a,b)=>b.s-a.s);const lead=scores[0].s-(scores[1]?.s||0);
+ const confidence=Math.max(0,Math.min(1,(best.s+.1)/1.1));
+ if(confidence<.32||lead<.035){$("#analysisStatus").textContent="Listening…";return}
+ $("#analysisStatus").textContent="Detected • "+Math.round(confidence*100)+"% confidence";
+ if(best.name===candidate)candidateCount++;else{candidate=best.name;candidateCount=1}
+ // Fast response, but require 2 consistent frames to avoid single-bin glitches.
+ if(candidateCount>=2 && best.name!==lastChord){lastChord=best.name;$("#chord").innerHTML=esc(best.name)+"<small>LIVE CHORD</small>"}
+}
+
+$("#addAudio").onclick=()=>$("#audioFiles").click();
+$("#audioFiles").onchange=e=>addFiles(e.target.files);
+$("#playlist").onclick=e=>{const b=e.target.closest("[data-i]");if(b)loadSong(+b.dataset.i,true)};
+$("#play").onclick=()=>{initAudio();ctx.resume();if(audio.paused)audio.play();else audio.pause()};
+$("#prev").onclick=prevSong;$("#next").onclick=nextSong;
+$("#seek").oninput=e=>{if(audio?.duration)audio.currentTime=+e.target.value*audio.duration};
+$("#loop").onclick=()=>{loop=!loop;$("#loop").textContent="↻ Loop: "+(loop?"On":"Off")};
+$("#random").onclick=()=>{random=!random;$("#random").textContent="🔀 Random: "+(random?"On":"Off")};
+$("#chordToggle").onchange=e=>{if(!e.target.checked)resetChord()};
+
+$$(".tabs button").forEach(b=>b.onclick=()=>{$$(".tabs button").forEach(x=>x.classList.remove("active"));b.classList.add("active");$$(".page").forEach(p=>p.classList.remove("active"));$("#"+b.dataset.page).classList.add("active")});
+
+function fx(){return{reverb:0,delay:0,echo:0,eq:[0,0,0,0,0,0,0],threshold:-18,ratio:3,attack:.01,release:.15,makeup:0}}
+function renderTracks(){
+ $("#tracks").innerHTML=tracks.length?tracks.map((t,i)=>`
+ <div class="track" style="border-left-color:${t.color}">
+  <div class="trackhead"><span class="dot" style="background:${t.color}"></span><input class="trackname" data-k="name" data-i="${i}" value="${esc(t.name)}">
+  <button data-a="mute" data-i="${i}">${t.muted?"🔇":"🔊"}</button><button data-a="play" data-i="${i}">▶</button><button data-a="download" data-i="${i}">⬇</button><button data-a="delete" data-i="${i}">🗑</button></div>
+  <label class="mini">Volume <input class="slider" data-k="volume" data-i="${i}" type="range" min="0" max="1" step=".01" value="${t.volume}"></label>
+  <div class="fxgrid">
+   <label>Reverb <input data-k="reverb" data-i="${i}" type="range" min="0" max="1" step=".01" value="${t.fx.reverb}"></label>
+   <label>Delay <input data-k="delay" data-i="${i}" type="range" min="0" max="700" value="${t.fx.delay}"></label>
+   <label>Echo <input data-k="echo" data-i="${i}" type="range" min="0" max="1" step=".01" value="${t.fx.echo}"></label>
+  </div>
+  <div class="eqgrid">${t.fx.eq.map((v,j)=>`<label>${[60,150,400,1000,2500,6000,12000][j]}<input data-eq="${j}" data-i="${i}" type="range" min="-12" max="12" step=".5" value="${v}"></label>`).join("")}</div>
+  <div class="row mini" style="margin-top:8px"><label>Threshold <input data-k="threshold" data-i="${i}" type="range" min="-60" max="0" value="${t.fx.threshold}"></label><label>Ratio <input data-k="ratio" data-i="${i}" type="range" min="1" max="12" step=".1" value="${t.fx.ratio}"></label><button data-a="reset" data-i="${i}">Reset FX</button></div>
+ </div>`).join(""):`<div class="card empty">No takes yet.</div>`;
+}
+function addTrack(blob,name){tracks.push({name:name||"Take "+(tracks.length+1),blob,url:URL.createObjectURL(blob),color:COLORS[tracks.length%COLORS.length],volume:1,muted:false,fx:fx()});renderTracks()}
+$("#tracks").on("input",e=>{const i=+e.target.dataset.i,t=tracks[i];if(!t)return;const k=e.target.dataset.k;if(k)t[k]=k==="volume"?+e.target.value:e.target.value;if(e.target.dataset.eq)t.fx.eq[+e.target.dataset.eq]=+e.target.value;if(["reverb","delay","echo","threshold","ratio"].includes(k))t.fx[k]=+e.target.value});
+$("#tracks").on("change",e=>{const i=+e.target.dataset.i,t=tracks[i];if(t&&e.target.dataset.k==="name"){t.name=e.target.value;renderTracks()}});
+$("#tracks").onclick=e=>{const b=e.target.closest("button[data-a]");if(!b)return;const i=+b.dataset.i,t=tracks[i],a=b.dataset.a;
+ if(a==="mute"){t.muted=!t.muted;renderTracks()}
+ if(a==="delete"&&confirm("Delete this take?")){URL.revokeObjectURL(t.url);tracks.splice(i,1);renderTracks()}
+ if(a==="download"){const x=document.createElement("a");x.href=t.url;x.download=(t.name||"take")+".webm";x.click()}
+ if(a==="reset"){t.fx=fx();renderTracks()}
+ if(a==="play")playTake(t)
+};
+async function playTake(t){
+ const c=new AudioContext(),el=new Audio(t.url);el.crossOrigin="anonymous";const s=c.createMediaElementSource(el);
+ const gain=c.createGain();gain.gain.value=t.muted?0:t.volume;
+ const comp=c.createDynamicsCompressor();comp.threshold.value=t.fx.threshold;comp.ratio.value=t.fx.ratio;comp.attack.value=t.fx.attack;comp.release.value=t.fx.release;
+ let node=s;
+ t.fx.eq.forEach((v,j)=>{const f=c.createBiquadFilter();f.type=j===0?"lowshelf":j===6?"highshelf":"peaking";f.frequency.value=[60,150,400,1000,2500,6000,12000][j];f.gain.value=v;f.Q.value=.8;node.connect(f);node=f});
+ node.connect(comp);comp.connect(gain);gain.connect(c.destination);await c.resume();el.onended=()=>c.close();el.play()
+}
+$("#record").onclick=async()=>{
+ try{
+  recStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1}});
+  const mime=["audio/webm;codecs=opus","audio/webm","audio/ogg;codecs=opus"].find(x=>MediaRecorder.isTypeSupported(x))||"";
+  rec=new MediaRecorder(recStream,mime?{mimeType:mime}:{});
+  recChunks=[];rec.ondataavailable=e=>e.data.size&&recChunks.push(e.data);
+  rec.onstop=()=>{addTrack(new Blob(recChunks,{type:rec.mimeType||"audio/webm"}),"Take "+(tracks.length+1));recStream.getTracks().forEach(t=>t.stop());$("#record").disabled=false;$("#stop").disabled=true};
+  rec.start(100);$("#record").disabled=true;$("#stop").disabled=false;$("#studio").classList.add("rec");
+ }catch(e){alert("Microphone permission is required. Please allow microphone access in Android app permissions.")}
+};
+$("#stop").onclick=()=>{if(rec&&rec.state!=="inactive")rec.stop();$("#studio").classList.remove("rec")};
+$("#importTake").onclick=()=>$("#takeFiles").click();
+$("#takeFiles").onchange=e=>[...e.target.files].forEach(f=>addTrack(f,f.name.replace(/\.[^.]+$/,"")));
+renderPlaylist();renderTracks();
+</script>
+</body>
+</html>
